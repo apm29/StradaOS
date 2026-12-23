@@ -83,6 +83,7 @@ final class RoadName {
             boolean turned = !Float.isNaN(br) && !Float.isNaN(qBr) && Math.abs(((br - qBr) % 360 + 540) % 360 - 180) > 35;
             if (now - qAt < 1500 || (moved < 12 && !turned && fromFile)) return;
         } else {
+            if (GeoCN.inChina(lat, lon)) return;   // 国内在线高德底图自带中文路名，跳过无法直连的 Photon 境外请求
             if (now - failAt < 60000) return;
             Long key = cell(lat, lon);
             String hit;

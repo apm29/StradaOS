@@ -46,20 +46,22 @@ public class LiveMapView extends View {
     // aceptar cifrados más antiguos. El usuario también puede poner su propia fuente.
     static final String[] URLS = {
         "",                                                          // 0: fuente personalizada (ajustes)
+        "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+        "https://wprd01.is.autonavi.com/appmaptile?x={x}&y={y}&z={z}&lang=zh_cn&size=1&scl=1&style=7",
         "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
         "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
-        "https://tile-a.openstreetmap.fr/hot/{z}/{x}/{y}.png",
         "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
         ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     };
-    static final String[] LABELS = {null, null, null, null, null, ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", null};
-    static final boolean[] DARKEN = {true, true, true, true, true, false, true};
-    static final String[] NAMES = {"Personalizada", "OSM Alemania", "OSM Francia", "OSM Humanitario", "OpenTopoMap", "Esri gris oscuro", "OpenStreetMap"};
-    static final int[] MAXZ = {18, 18, 18, 18, 17, 16, 18};
-    static final String[] ERR = new String[7];
+    static final String[] LABELS = {null, null, null, null, null, null, ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", null};
+    static final boolean[] DARKEN = {true, true, true, true, true, true, false, true};
+    static final boolean[] GCJ = {false, true, true, false, false, false, false, false};
+    static final String[] NAMES = {"自定义图源", "高德地图", "高德地图 (备用)", "OSM Alemania", "OSM Francia", "OpenTopoMap", "Esri gris oscuro", "OpenStreetMap"};
+    static final int[] MAXZ = {18, 18, 18, 18, 18, 17, 16, 18};
+    static final String[] ERR = new String[URLS.length];
     static int rounds;      // vueltas completas sin éxito
-    static int provider = 1;             // índice del que funciona
+    static int provider = 1;             // índice del que funciona（默认高德地图）
     static String lastError = "—";
     static int okCount;
 
@@ -453,7 +455,7 @@ public class LiveMapView extends View {
         if (custom.length() > 0) provider = 0;
         else if (okCount == 0) {
             // empezar por la fuente que funcionó la última vez: así, sin internet, se encuentra lo que ya está en caché
-            int saved = sp.getInt("map_provider", 0);
+            int saved = sp.getInt("map_provider_cn", 0);
             if (saved > 0 && saved < URLS.length) provider = saved;
         }
         loadFile(c);
@@ -625,7 +627,8 @@ public class LiveMapView extends View {
 
     /** Lugar en pantalla de (lat, lon) con el giro y la inclinación de este cuadro → projP[i], projP[i+1]. */
     private void project(double lat, double lon, int i, double fx, double fy, float cx, float cy, float ts, int n, float mapBr, boolean rot, boolean tilted) {
-        float x = mapX(lon, fx, cx, ts, n), y = mapY(lat, fy, cy, ts, n);
+        mapPt(lat, lon, fx, fy, cx, cy, ts, n);
+        float x = mapPtBuf[0], y = mapPtBuf[1];
         if (rot) {
             double r = Math.toRadians(-mapBr);
             float dx = x - cx, dy = y - cy, co = (float) Math.cos(r), si = (float) Math.sin(r);
@@ -781,7 +784,39 @@ public class LiveMapView extends View {
     }
 
     private File tileFile(int pv, int layer, int z, int x, int y) {
-        return new File(dir, pv + "_" + layer + "_" + z + "_" + x + "_" + y + (Main.MAP_LIGHT && pv == 5 ? "L" : "") + ".png");
+        String pre = isGcjProvider(pv) ? "cn" + pv : String.valueOf(pv);
+        return new File(dir, pre + "_" + layer + "_" + z + "_" + x + "_" + y + (Main.MAP_LIGHT && pv == 6 ? "L" : "") + ".png");
+    }
+
+    static boolean isGcjProvider(int pv) {
+        if (pv == 0) return GeoCN.isGcjUrl(URLS[0]);
+        return pv > 0 && pv < GCJ.length && GCJ[pv];
+    }
+
+    private boolean isGcjActive(OfflineMap fm, boolean ex) {
+        if (fm != null) {
+            if (ex) {
+                if (zoom >= 9 && fm.contains(lat(eY), lon(eX))) return false;
+            } else if (!Double.isNaN(dLat) && fm.contains(dLat, dLon)) {
+                return false;
+            }
+        }
+        return isGcjProvider(provider);
+    }
+
+    private final double[] gcjBuf = new double[2];
+    private final float[] mapPtBuf = new float[2];
+    private boolean viewGcj;
+
+    private void toMapCoord(double lat, double lon, boolean gcj, double[] out) {
+        if (gcj) GeoCN.wgsToGcj(lat, lon, out);
+        else { out[0] = lat; out[1] = lon; }
+    }
+
+    private void mapPt(double lat, double lon, double fx, double fy, float cx, float cy, float ts, int n) {
+        toMapCoord(lat, lon, viewGcj, gcjBuf);
+        mapPtBuf[0] = mapX(gcjBuf[1], fx, cx, ts, n);
+        mapPtBuf[1] = mapY(gcjBuf[0], fy, cy, ts, n);
     }
 
     /** Clave de una tesela: capa, estilo (claro/oscuro y brillo), fuente, zoom, x, y. */
@@ -796,7 +831,9 @@ public class LiveMapView extends View {
 
     /** Tesela guardada de cualquier fuente (sin internet vale cualquiera). Devuelve {bitmap, fuente} o null. */
     private Object[] cachedAny(int z, int x, int y) {
+        boolean wantGcj = isGcjProvider(provider);
         for (int q = 1; q < URLS.length; q++) {
+            if (isGcjProvider(q) != wantGcj) continue;
             File g = tileFile(q, 0, z, x, y);
             if (!g.exists()) continue;
             Bitmap b = BitmapFactory.decodeFile(g.getAbsolutePath());
@@ -1140,7 +1177,9 @@ public class LiveMapView extends View {
     /** Main, al empezar una ruta: como autoZoom(), pero explorando cerca del carro vuelve a él deslizándose. */
     void backToCar() {
         if (!exploring || Double.isNaN(dLat)) { autoZoom(); return; }
-        double ox = eX - wx(dLon), oy = eY - wy(dLat);
+        boolean gcj = isGcjActive(netFirst() ? null : fileMap, false);
+        toMapCoord(dLat, dLon, gcj, gcjBuf);
+        double ox = eX - wx(gcjBuf[1]), oy = eY - wy(gcjBuf[0]);
         ox -= Math.floor(ox + 0.5);   // por el camino corto (el mundo da la vuelta)
         int z0 = zoom;
         double px = Math.hypot(ox, oy) * 256 * s * (1 << z0);   // a cuántos px del centro estaba el carro
@@ -1198,7 +1237,8 @@ public class LiveMapView extends View {
         }
         double mx = (viewFx + dx / viewTs) / viewN, my = Math.max(0, Math.min(1, (viewFy + dy / viewTs) / viewN));
         mx -= Math.floor(mx);
-        return new double[]{lat(my), lon(mx)};
+        double la = lat(my), lo = lon(mx);
+        return viewGcj ? GeoCN.gcjToWgs(la, lo) : new double[]{la, lo};
     }
 
     /** Muestra el alfiler en (lat, lon); NaN lo quita. */
@@ -1232,7 +1272,9 @@ public class LiveMapView extends View {
         if (exploring) return;
         double la = !Double.isNaN(dLat) ? dLat : tLat, lo = !Double.isNaN(dLon) ? dLon : tLon;
         if (Double.isNaN(la)) return;
-        eX = wx(lo); eY = wy(la);
+        boolean gcj = isGcjActive(netFirst() ? null : fileMap, false);
+        toMapCoord(la, lo, gcj, gcjBuf);
+        eX = wx(gcjBuf[1]); eY = wy(gcjBuf[0]);
         savedZoom = zoom; savedUserZoom = userZoom;
         exploring = true;
         lastTouch = SystemClock.uptimeMillis();
@@ -1499,11 +1541,15 @@ public class LiveMapView extends View {
                 if (t >= 1f) backing = false;
                 else bk = 1 - t * t * (3 - 2 * t);
             }
+            boolean gcj = isGcjActive(fm, ex);
+            viewGcj = gcj;
             double fx, fy;
             if (ex) { fx = eX * n; fy = eY * n; }
             else {
-                fx = ((dLon + 180.0) / 360.0 + backX * bk) * n;
-                double latR = Math.toRadians(dLat);
+                toMapCoord(dLat, dLon, gcj, gcjBuf);
+                double mLat = gcjBuf[0], mLon = gcjBuf[1];
+                fx = ((mLon + 180.0) / 360.0 + backX * bk) * n;
+                double latR = Math.toRadians(mLat);
                 fy = ((1.0 - Math.log(Math.tan(latR) + 1.0 / Math.cos(latR)) / Math.PI) / 2.0 + backY * bk) * n;
             }
             float ts = 256 * s * (float) Math.pow(2, zv - lv);   // tamaño de tesela en pantalla
@@ -1639,11 +1685,12 @@ public class LiveMapView extends View {
                 else { drawOld(c, fm, fx, fy, lv, cx, cy, w, h, rot || tilted, 1f - t); fading = true; }
             }
             drawRoute(c, fx, fy, cx, cy, ts, n);
-            if (!Double.isNaN(pinLat)) drawPin(c, mapX(pinLon, fx, cx, ts, n), mapY(pinLat, fy, cy, ts, n), mapBr);
+            if (!Double.isNaN(pinLat)) { mapPt(pinLat, pinLon, fx, fy, cx, cy, ts, n); drawPin(c, mapPtBuf[0], mapPtBuf[1], mapBr); }
             // volviendo al carro: la flecha en su sitio del mapa, dentro del giro (apunta según el rumbo)
             if (bk > 0) {   // dentro del lienzo inclinado: ya va acostada, no se aplasta otra vez
                 markerInMap = true;
-                drawMarker(c, mapX(dLon, fx, cx, ts, n), mapY(dLat, fy, cy, ts, n), false);
+                mapPt(dLat, dLon, fx, fy, cx, cy, ts, n);
+                drawMarker(c, mapPtBuf[0], mapPtBuf[1], false);
                 markerInMap = false;
             }
             if (rot) c.restore();
@@ -1663,11 +1710,14 @@ public class LiveMapView extends View {
                 if (bk == 0 && roadLabel) drawRoadName(c, cx, cy, w, h); else roadR.setEmpty();
                 if (bk == 0 && crossLabels) drawCrossNames(c, fx, fy, cx, cy, ts, n, mapBr, rot, tilted, vL, vT, vR, vB, w, h, now);
             }
-            else if (!Double.isNaN(dLat)) drawMarker(c, mapX(dLon, fx, cx, ts, n), mapY(dLat, fy, cy, ts, n), false);
+            else if (!Double.isNaN(dLat)) { mapPt(dLat, dLon, fx, fy, cx, cy, ts, n); drawMarker(c, mapPtBuf[0], mapPtBuf[1], false); }
             if (ex && pinch != 1f) c.restore();
             if (bd) drawFade(c, w, h);
             String attr = anyFile ? I18n.t("© colaboradores de OpenStreetMap") + " · mapsforge"
-                    : provider == 5 ? "© Esri, HERE, Garmin, © OpenStreetMap" : provider == 4 ? "© OpenStreetMap, SRTM · © OpenTopoMap" : I18n.t("© colaboradores de OpenStreetMap");
+                    : (provider == 1 || provider == 2) ? "© 高德地图"
+                    : provider == 6 ? "© Esri, HERE, Garmin, © OpenStreetMap"
+                    : provider == 5 ? "© OpenStreetMap, SRTM · © OpenTopoMap"
+                    : I18n.t("© colaboradores de OpenStreetMap");
             float ax = w - text.measureText(attr) - 10 * s, ay = (Nav.active != null ? 96 : 14) * s;
             if (attrY >= 0 && (Nav.active == null || attrCenter)) { ax = attrCenter ? attrX - text.measureText(attr) / 2f : attrX + leftInset; ay = attrY; }
             if (bd && fadeEdge == 1 && fadeLen > 0) {
@@ -2301,11 +2351,12 @@ public class LiveMapView extends View {
                 int an = ar.pts.length / 2;
                 routePath.reset();
                 penOn = false;
-                float lx = mapX(ar.pts[1], fx, cx, ts, n), ly = mapY(ar.pts[0], fy, cy, ts, n);
+                mapPt(ar.pts[0], ar.pts[1], fx, fy, cx, cy, ts, n);
+                float lx = mapPtBuf[0], ly = mapPtBuf[1];
                 if (!viewTilt) routePath.moveTo(lx, ly);
                 for (int i = 1; i < an; i++) {
-                    float sx = mapX(ar.pts[i * 2 + 1], fx, cx, ts, n);
-                    float sy = mapY(ar.pts[i * 2], fy, cy, ts, n);
+                    mapPt(ar.pts[i * 2], ar.pts[i * 2 + 1], fx, fy, cx, cy, ts, n);
+                    float sx = mapPtBuf[0], sy = mapPtBuf[1];
                     if (i == an - 1 || Math.abs(sx - lx) >= 2f || Math.abs(sy - ly) >= 2f) {
                         if (viewTilt) tiltSeg(lx, ly, sx, sy, routeBack.getStrokeWidth());   // 3D: solo lo que se ve
                         else routePath.lineTo(sx, sy);
@@ -2324,15 +2375,17 @@ public class LiveMapView extends View {
         // dónde está el carro en pantalla: en «Seguir» es el centro; explorando, donde cae su posición (si no, la ruta
         // salía del centro de la vista y la raya seguía al dedo)
         float carX = cx, carY = cy;
-        if ((exploring || backing) && !Double.isNaN(dLat)) { carX = mapX(dLon, fx, cx, ts, n); carY = mapY(dLat, fy, cy, ts, n); }
+        if ((exploring || backing) && !Double.isNaN(dLat)) { mapPt(dLat, dLon, fx, fy, cx, cy, ts, n); carX = mapPtBuf[0]; carY = mapPtBuf[1]; }
         // con el carro fuera de la ruta (dobló donde no era, o la nueva aún no llega) la raya empieza en el punto de la ruta más
         // cercano al carro: antes salía del carro y cruzaba en diagonal por encima de las manzanas hasta la ruta
         float startX = carX, startY = carY;
         if (offRoute || Nav.curCrossM > 25) {
             int nx = Math.min(nPts - 1, start + 1);
             double t = Math.max(0, Math.min(1, Nav.curSegT));
-            startX = mapX(r.pts[start * 2 + 1] + (r.pts[nx * 2 + 1] - r.pts[start * 2 + 1]) * t, fx, cx, ts, n);
-            startY = mapY(r.pts[start * 2] + (r.pts[nx * 2] - r.pts[start * 2]) * t, fy, cy, ts, n);
+            mapPt(r.pts[start * 2] + (r.pts[nx * 2] - r.pts[start * 2]) * t,
+                    r.pts[start * 2 + 1] + (r.pts[nx * 2 + 1] - r.pts[start * 2 + 1]) * t, fx, fy, cx, cy, ts, n);
+            startX = mapPtBuf[0];
+            startY = mapPtBuf[1];
         }
         // vista 3D: cada tramo se recorta a lo que se ve (ver clipQuad), con el grosor de la raya de margen
         float rm = routeOut.getStrokeWidth();
@@ -2353,8 +2406,8 @@ public class LiveMapView extends View {
         float minX = -mg, minY = -mg, maxX = getWidth() + mg, maxY = getHeight() + mg;
         boolean penUp = false;
         for (int i = start + 1; i < nPts; i++) {
-            float sx = mapX(r.pts[i * 2 + 1], fx, cx, ts, n);
-            float sy = mapY(r.pts[i * 2], fy, cy, ts, n);
+            mapPt(r.pts[i * 2], r.pts[i * 2 + 1], fx, fy, cx, cy, ts, n);
+            float sx = mapPtBuf[0], sy = mapPtBuf[1];
             if (viewTilt) {
                 if (i < nPts - 1 && Math.abs(sx - lastX) < 3f && Math.abs(sy - lastY) < 3f) continue;
                 tiltSeg(lastX, lastY, sx, sy, rm);
@@ -2384,8 +2437,8 @@ public class LiveMapView extends View {
             destPin.setStyle(Paint.Style.FILL);
             for (int wi = 0; wi < r.waypoints.size(); wi++) {
                 Nav.Place wp = r.waypoints.get(wi);
-                float wx = mapX(wp.lon, fx, cx, ts, n);
-                float wy = mapY(wp.lat, fy, cy, ts, n);
+                mapPt(wp.lat, wp.lon, fx, fy, cx, cy, ts, n);
+                float wx = mapPtBuf[0], wy = mapPtBuf[1];
                 if (viewTilt && !inQuad(wx, wy, 8 * s)) continue;   // 3D: detrás de la cámara saldría dado vuelta
                 destPin.setColor(0xFFFFFFFF);
                 c.drawCircle(wx, wy, 7.5f * s, destPin);
@@ -2399,8 +2452,8 @@ public class LiveMapView extends View {
             destPin.setStyle(Paint.Style.FILL);
             for (int ci = 0; ci < r.cameras.size(); ci++) {
                 Nav.Camera cam = r.cameras.get(ci);
-                float kx = mapX(cam.lon, fx, cx, ts, n);
-                float ky = mapY(cam.lat, fy, cy, ts, n);
+                mapPt(cam.lat, cam.lon, fx, fy, cx, cy, ts, n);
+                float kx = mapPtBuf[0], ky = mapPtBuf[1];
                 if (viewTilt && !inQuad(kx, ky, 7 * s)) continue;
                 destPin.setColor(0xFFFFFFFF);
                 c.drawCircle(kx, ky, 6f * s, destPin);
@@ -2414,8 +2467,8 @@ public class LiveMapView extends View {
             destPin.setStyle(Paint.Style.FILL);
             for (int ii = 0; ii < r.incidents.size(); ii++) {
                 Nav.Incident inc = r.incidents.get(ii);
-                float ix = mapX(inc.lon, fx, cx, ts, n);
-                float iy = mapY(inc.lat, fy, cy, ts, n);
+                mapPt(inc.lat, inc.lon, fx, fy, cx, cy, ts, n);
+                float ix = mapPtBuf[0], iy = mapPtBuf[1];
                 if (viewTilt && !inQuad(ix, iy, 8 * s)) continue;
                 destPin.setColor(0xFF1A1D24);
                 c.drawCircle(ix, iy, 7f * s, destPin);
@@ -2425,8 +2478,8 @@ public class LiveMapView extends View {
         }
 
         // destino
-        float dxS = mapX(r.destLon, fx, cx, ts, n);
-        float dyS = mapY(r.destLat, fy, cy, ts, n);
+        mapPt(r.destLat, r.destLon, fx, fy, cx, cy, ts, n);
+        float dxS = mapPtBuf[0], dyS = mapPtBuf[1];
         if (viewTilt && !inQuad(dxS, dyS, 11 * s)) return;
         destPin.setStyle(Paint.Style.FILL);
         destPin.setColor(0xFFFFFFFF);
@@ -2575,7 +2628,7 @@ public class LiveMapView extends View {
                             }
                             okCount++;
                             if (layer == 0) ERR[pv] = "OK";
-                            if (layer == 0 && pv > 0 && sp.getInt("map_provider", 0) != pv) sp.edit().putInt("map_provider", pv).apply();
+                            if (layer == 0 && pv > 0 && sp.getInt("map_provider_cn", 0) != pv) sp.edit().putInt("map_provider_cn", pv).apply();
                             b = BitmapFactory.decodeByteArray(data, 0, data.length);
                             if (b != null) {
                                 FileOutputStream os = new FileOutputStream(f);

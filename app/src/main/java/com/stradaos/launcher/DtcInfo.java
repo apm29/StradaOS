@@ -112,6 +112,8 @@ public class DtcInfo {
 
     /** Proveedores: id, nombre, dirección de la API, modelo por defecto ("" = el usuario lo elige de la lista). */
     static final String[][] PRESETS = {
+        {"deepseek", "DeepSeek (国内直连)", "https://api.deepseek.com/v1", "deepseek-chat"},
+        {"qwen", "通义千问 Qwen (阿里云)", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"},
         {"anthropic", "Claude (Anthropic)", "https://api.anthropic.com/v1", "claude-opus-5-5"},
         {"groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"},
         {"openai", "OpenAI", "https://api.openai.com/v1", ""},
@@ -121,7 +123,7 @@ public class DtcInfo {
     };
 
     static String[] preset(Context c) {
-        String id = Obd.prefs(c).getString("ai_preset", "anthropic");
+        String id = Obd.prefs(c).getString("ai_preset", "deepseek");
         for (String[] p : PRESETS) if (p[0].equals(id)) return p;
         return PRESETS[0];
     }

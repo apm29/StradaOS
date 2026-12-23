@@ -1,0 +1,50 @@
+name: Build StradaOS CN APK
+
+on:
+  push:
+    branches: [ main, cn ]
+    paths:
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - '.github/workflows/build-cn.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build CN Debug APK
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StradaOS-CN-APK
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Publish to cn-latest Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          SHORT=$(git rev-parse --short HEAD)
+          MSG=$(git log -1 --pretty=%s)
+          cp "$APK" StradaOS-CN.apk
+          NOTES=$(printf 'StradaOS 中国大陆定制版（内置高德在线底图 + WGS-84→GCJ-02 纠偏 + 高德/国内音乐优先适配）。\n\n基于 commit `%s`: %s' "$SHORT" "$MSG")
+          git tag -f cn-latest
+          git push -f origin refs/tags/cn-latest
+          if gh release view cn-latest >/dev/null 2>&1; then
+            gh release upload cn-latest StradaOS-CN.apk --clobber
+            gh release edit cn-latest --title "StradaOS CN · $SHORT" --notes "$NOTES" --prerelease
+          else
+            gh release create cn-latest StradaOS-CN.apk --title "StradaOS CN · $SHORT" --notes "$NOTES" --prerelease
+          fi

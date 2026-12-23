@@ -87,16 +87,17 @@ public class CoverFetch {
                 if (b != null) { lastInfo = title + ": descargada de Deezer" + (plainUsed ? " (sin cifrar)" : ""); return b; }
             } catch (Throwable e) { dzEarlyErr = brief(e); }
         }
-        plainUsed = false;
-        try { b = musicBrainz(t, a, dir, f); mbAnswered = true; mb = b != null ? "sí" : "sin portada"; }
-        catch (Throwable e) { err = e; mb = brief(e); }
-        if (plainUsed) mb += " (sin cifrar)";
-        if (b != null) { lastInfo = title + ": descargada de Cover Art Archive" + (plainUsed ? " (sin cifrar)" : ""); return b; }
+        // 优先查询国内可直连的 iTunes (Apple Music) 接口，避免先卡在境外 MusicBrainz 超时
         plainUsed = false;
         try { b = itunes(t, a, dir, f); itAnswered = true; it = b != null ? "sí" : "sin portada"; }
-        catch (Throwable e) { if (err == null) err = e; it = brief(e); }
+        catch (Throwable e) { err = e; it = brief(e); }
         if (plainUsed) it += " (sin cifrar)";
         if (b != null) { lastInfo = title + ": descargada de iTunes" + (plainUsed ? " (sin cifrar)" : ""); return b; }
+        plainUsed = false;
+        try { b = musicBrainz(t, a, dir, f); mbAnswered = true; mb = b != null ? "sí" : "sin portada"; }
+        catch (Throwable e) { if (err == null) err = e; mb = brief(e); }
+        if (plainUsed) mb += " (sin cifrar)";
+        if (b != null) { lastInfo = title + ": descargada de Cover Art Archive" + (plainUsed ? " (sin cifrar)" : ""); return b; }
         // 2.36 r2: Deezer, tercera fuente (su API y sus imágenes responden también sin cifrar)
         boolean dzAnswered = false;
         String dz;

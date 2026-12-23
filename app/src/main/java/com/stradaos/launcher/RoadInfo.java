@@ -136,10 +136,11 @@ final class RoadInfo {
     static boolean update(Context c, Location l) {
         if (c == null || l == null) return false;
         SharedPreferences sp = c.getSharedPreferences("launcher", 0);
-        boolean wantLim = sp.getBoolean("road_limit", true), wantAl = sp.getBoolean("road_alerts", false);
+        boolean wantLim = sp.getBoolean("road_limit", false), wantAl = sp.getBoolean("road_alerts", false);
         // 2.49: las calles que cruzan también salen de estas teselas cuando el .map no cubre la zona
         OfflineMap fm = LiveMapView.fileMap;
-        boolean wantNames = LiveMapView.crossLabels && (fm == null || !fm.contains(l.getLatitude(), l.getLongitude()));
+        boolean inCnOnline = GeoCN.inChina(l.getLatitude(), l.getLongitude()) && (fm == null || !fm.contains(l.getLatitude(), l.getLongitude()));
+        boolean wantNames = !inCnOnline && LiveMapView.crossLabels && (fm == null || !fm.contains(l.getLatitude(), l.getLongitude()));
         int oldLim = limitKmh;
         Poi oldAl = alert;
         double oldD = alertDist;

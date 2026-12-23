@@ -7566,13 +7566,16 @@ public class Main extends Activity {
 
     // ── elegir la app ──
 
-    /** «Mapa del inicio»: el de StradaOS, Waze, Google Maps u otra app. */
+    /** «Mapa del inicio»: el de StradaOS, 高德, 百度, Waze, Google Maps u otra app. */
     private void winPick() {
-        final String[] pk = {"", "com.waze", "com.google.android.apps.maps", null};
+        final String[] pk = {"", AmapBridge.PKG_AMAP_AUTO, AmapBridge.PKG_AMAP_PHONE, AmapBridge.PKG_BAIDU, "com.waze", "com.google.android.apps.maps", null};
         final List<String> names = new ArrayList<String>(), vals = new ArrayList<String>();
         names.add(I18n.t("Mapa de StradaOS")); vals.add("");
-        if (installed(pk[1])) { names.add("Waze"); vals.add(pk[1]); }
-        if (installed(pk[2])) { names.add("Google Maps"); vals.add(pk[2]); }
+        if (installed(pk[1])) { names.add("高德地图车机版"); vals.add(pk[1]); }
+        if (installed(pk[2])) { names.add("高德地图"); vals.add(pk[2]); }
+        if (installed(pk[3])) { names.add("百度地图"); vals.add(pk[3]); }
+        if (installed(pk[4])) { names.add("Waze"); vals.add(pk[4]); }
+        if (installed(pk[5])) { names.add("Google Maps"); vals.add(pk[5]); }
         String cur = winPkg();
         if (cur != null && !vals.contains(cur)) { names.add(winLabel()); vals.add(cur); }
         names.add(I18n.t("Otra app…")); vals.add(null);
@@ -13297,13 +13300,19 @@ public class Main extends Activity {
 
     // ── apps preferidas ──
 
-    static final String[] MUSIC_PKGS = {"com.spotify.music", "in.krosbits.musicolet", "com.google.android.apps.youtube.music",
+    static final String[] MUSIC_PKGS = {
+        "com.tencent.qqmusiccar", "com.tencent.qqmusic", "com.netease.cloudmusic.iot", "com.netease.cloudmusic",
+        "cn.kuwo.kwmusiccar", "cn.kuwo.player", "com.kugou.android.auto", "com.kugou.android",
+        "com.luna.music", "com.ximalaya.ting.android.car", "com.ximalaya.ting.android", "cmccwm.mobilemusic",
+        "com.spotify.music", "in.krosbits.musicolet", "com.google.android.apps.youtube.music",
         "com.maxrave.simpmusic", "com.maxmpz.audioplayer", "org.videolan.vlc", "deezer.android.app", "com.amazon.mp3",
         "com.apple.android.music", "com.soundcloud.android", "com.google.android.youtube", "com.aspiro.tidal", "com.zionhuang.music",
         "it.vfsfitvnm.vimusic", "app.vitune.android", "com.kapp.youtube.final"};
-    static final String[] NAV_PKGS = {"com.waze", "com.google.android.apps.maps", "com.google.android.apps.mapslite", "com.sygic.aura",
+    static final String[] NAV_PKGS = {
+        AmapBridge.PKG_AMAP_AUTO, AmapBridge.PKG_AMAP_PHONE, AmapBridge.PKG_BAIDU, "com.tencent.map", "com.huawei.maps.app",
+        "com.waze", "com.google.android.apps.maps", "com.google.android.apps.mapslite", "com.sygic.aura",
         "net.osmand", "net.osmand.plus", "app.organicmaps", "com.mapswithme.maps.pro", "com.here.app.maps", "ru.yandex.yandexnavi",
-        "com.huawei.maps.app", "cz.seznam.mapy", "com.tomtom.gplay.navapp", "com.navitel", "com.magicearth.app"};
+        "cz.seznam.mapy", "com.tomtom.gplay.navapp", "com.navitel", "com.magicearth.app"};
 
     private String firstInstalled(String[] pkgs) {
         for (String p : pkgs) if (getPackageManager().getLaunchIntentForPackage(p) != null) return p;
@@ -13376,7 +13385,12 @@ public class Main extends Activity {
 
     private void openExternalNavApp() {
         String navPref = prefs.getString("nav_app", null);
-        if (navPref != null && !"internal".equals(navPref) && launchSaved("nav_app")) return;
+        if (navPref != null && !"internal".equals(navPref)) {
+            if (navPref.contains(AmapBridge.PKG_AMAP_AUTO) && AmapBridge.viewMap(this, AmapBridge.PKG_AMAP_AUTO)) return;
+            if (navPref.contains(AmapBridge.PKG_AMAP_PHONE) && AmapBridge.viewMap(this, AmapBridge.PKG_AMAP_PHONE)) return;
+            if (launchSaved("nav_app")) return;
+        }
+        if (AmapBridge.viewMap(this)) return;
         String p = firstInstalled(NAV_PKGS);
         if (p != null && launchPkg(p)) return;
         toast("Elige tu app de navegación");
@@ -14018,7 +14032,7 @@ public class Main extends Activity {
             }
         });
         labels.add(I18n.t("Abrir en otra app"));
-        actions.add(new Runnable() { public void run() { openExternalNavApp(); } });
+        actions.add(new Runnable() { public void run() { if (!AmapBridge.route(Main.this, curDest)) openExternalNavApp(); } });
         labels.add(I18n.t("Detener navegación"));
         actions.add(new Runnable() { public void run() { stopInternalNav(); } });
 
@@ -14408,7 +14422,7 @@ public class Main extends Activity {
 
     /** Límite en km/h (0 = no se sabe o apagado). */
     private int roadLimitKmh() {
-        if (!prefs.getBoolean("road_limit", true)) return 0;
+        if (!prefs.getBoolean("road_limit", false)) return 0;
         if (Nav.active != null && Nav.curSpeedLimitKmh > 0) return Nav.curSpeedLimitKmh;
         return RoadInfo.limit();
     }
@@ -18112,7 +18126,7 @@ public class Main extends Activity {
     /** 2.48: Mapa y clima → Límites y alertas de vía. */
     private void secRoadInfo(LinearLayout body) {
         LinearLayout v = section(body, "Límites y alertas de vía");
-        final boolean limOn = prefs.getBoolean("road_limit", true);
+        final boolean limOn = prefs.getBoolean("road_limit", false);
         toggle(v, "Límite de velocidad de la vía", "La señal con el límite de la calle por donde vas, con o sin ruta. Los datos son de OpenStreetMap y necesitan internet la primera vez que pasas por un camino; si la vía no tiene el límite cargado, no sale",
             limOn, new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("road_limit", i == 1).apply(); paintLimitSign(); showSpeed(); showSettings(settingsCat);

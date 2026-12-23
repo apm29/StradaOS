@@ -64,8 +64,8 @@ android {
         // con la misma llave que la normal para que cada prueba nueva se instale encima de la anterior.
         debug {
             applicationIdSuffix '.debug'
-            versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS Prueba']
+            versionNameSuffix '-cn'
+            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS CN']
             if (ksPath) signingConfig signingConfigs.release
         }
     }
