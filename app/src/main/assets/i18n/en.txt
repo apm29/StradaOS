@@ -578,6 +578,9 @@ se cortó la descarga	the download was interrupted
 Sin señal GPS · mapa sin conexión	No GPS signal · offline map
 Sin señal GPS ni internet	No GPS signal or internet
 Sin señal GPS · última posición	No GPS signal · last position
+Ubicación por red	Network location
+Ubicación por red · mapa sin conexión	Network location · offline map
+Ubicación por red · sin internet	Network location · no internet
 # 2.17: tema por horario o del sistema, íconos de Wi-Fi y Bluetooth, barra, diagnóstico del mapa
 Auto: por horario. Sistema: sigue el modo oscuro de la pantalla (algunas lo cambian al encender las luces)	Auto: by schedule. System: follows the screen's dark mode (some switch it when you turn on the headlights)
 Oscuro desde	Dark from

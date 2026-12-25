@@ -578,6 +578,9 @@ se cortó la descarga	下载已中断
 Sin señal GPS · mapa sin conexión	无 GPS 信号 · 离线地图
 Sin señal GPS ni internet	无 GPS 信号且无网络
 Sin señal GPS · última posición	无 GPS 信号 · 上次位置
+Ubicación por red	网络定位
+Ubicación por red · mapa sin conexión	网络定位 · 离线地图
+Ubicación por red · sin internet	网络定位 · 无网络
 # 2.17: tema por horario o del sistema, íconos de Wi-Fi y Bluetooth, barra, diagnóstico del mapa
 Auto: por horario. Sistema: sigue el modo oscuro de la pantalla (algunas lo cambian al encender las luces)	自动：按时间表。系统：跟随屏幕的深色模式（部分屏幕在打开车灯时切换）
 Oscuro desde	深色开始于

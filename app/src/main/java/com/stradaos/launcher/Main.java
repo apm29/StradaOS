@@ -191,7 +191,7 @@ public class Main extends Activity {
     private ImageView playIc;
 
     private LocationManager lm;
-    private long lastFix, lastFixAny, gpsStartAt;
+    private long lastFix, lastFixAny, lastNetFix, gpsStartAt;
     private boolean installing;
 
     // ───────────────────────── ciclo de vida ─────────────────────────
@@ -4375,18 +4375,23 @@ public class Main extends Activity {
         d.show();
     }
 
+    private boolean hasNetFix() {
+        return lastNetFix > 0 && SystemClock.elapsedRealtime() - lastNetFix < 60000;
+    }
+
     private void updateMapTag() {
         if (mapTagTv == null) return;
         boolean live = lastFix > 0;
+        boolean net = !live && hasNetFix();
         int st = gpsState();
         if (!prefs.getBoolean("map_live", true)) mapTagTv.setText(I18n.t("Mapa en vivo apagado"));
         else if (!live && st == 1) mapTagTv.setText(I18n.t("Sin permiso de ubicación · toca aquí"));
         else if (!live && st == 2) mapTagTv.setText(I18n.t("Ubicación apagada · toca aquí"));
         else if (liveMap == null || !liveMap.hasFix())
             mapTagTv.setText(I18n.t(gpsStartAt > 0 && SystemClock.elapsedRealtime() - gpsStartAt > 180000 ? "Sin señal GPS · toca aquí" : "Buscando GPS…"));
-        else if (liveMap.usingFile()) mapTagTv.setText(I18n.t(live ? "Mapa sin conexión" : "Sin señal GPS · mapa sin conexión"));
-        else if (liveMap.offline()) mapTagTv.setText(I18n.t(live ? "En vivo · sin internet" : "Sin señal GPS ni internet"));
-        else mapTagTv.setText(I18n.t(live ? "Mapa en vivo" : "Sin señal GPS · última posición"));
+        else if (liveMap.usingFile()) mapTagTv.setText(I18n.t(live ? "Mapa sin conexión" : net ? "Ubicación por red · mapa sin conexión" : "Sin señal GPS · mapa sin conexión"));
+        else if (liveMap.offline()) mapTagTv.setText(I18n.t(live ? "En vivo · sin internet" : net ? "Ubicación por red · sin internet" : "Sin señal GPS ni internet"));
+        else mapTagTv.setText(I18n.t(live ? "Mapa en vivo" : net ? "Ubicación por red" : "Sin señal GPS · última posición"));
         updateFaroPill();
     }
 
@@ -14232,10 +14237,17 @@ public class Main extends Activity {
 
     /** Ubicación por red (WiFi/datos): solo para ubicar el mapa mientras llega el GPS. */
     private final LocationListener netListener = new LocationListener() {
-        public void onLocationChanged(Location l) { if (lastFix == 0 && validLoc(l)) feedMap(l); }
+        public void onLocationChanged(Location l) {
+            if (!validLoc(l)) return;
+            lastNetFix = SystemClock.elapsedRealtime();
+            if (lastFix == 0) {
+                feedMap(l);
+                saveLoc(l);
+            }
+        }
         public void onStatusChanged(String p, int st, Bundle e) { }
         public void onProviderEnabled(String p) { }
-        public void onProviderDisabled(String p) { }
+        public void onProviderDisabled(String p) { lastNetFix = 0; updateMapTag(); }
     };
 
     /**
